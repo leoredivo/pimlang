@@ -1,8 +1,4 @@
-use interpreter::{
-    Expr,
-    Expr::{BoolLiteral, FloatLiteral, IntLiteral},
-    PimLang, Variable, VariableStore,
-};
+use interpreter::{Expr, Expr::Literal, PimLang, Value, Variable, VariableStore};
 // pub enum Literal {
 
 // }
@@ -21,18 +17,18 @@ fn main() {
         Box::new(PimLang::Sequence(
             Box::new(PimLang::SetVar(
                 Variable("a".to_string()),
-                Expr::IntLiteral(2), // Expr::Ceiling(Box::new(Expr::FloatLiteral(4.5))),
+                Expr::Literal(Value::Int(2)), // Expr::Ceiling(Box::new(Expr::FloatLiteral(4.5))),
             )),
             Box::new(PimLang::SetVar(
                 Variable("b".to_string()),
                 Expr::Add(
-                    Box::new(Expr::IntLiteral(3)),
-                    Box::new(Expr::FloatLiteral(0.14)),
+                    Box::new(Expr::Literal(Value::Int(3))),
+                    Box::new(Expr::Literal(Value::Float(0.14))),
                 ),
             )),
         )),
         Box::new(PimLang::While(
-            BoolLiteral(true),
+            Literal(Value::Bool(true)),
             Box::new(PimLang::Output(Variable("a".to_string()))),
         )),
     );

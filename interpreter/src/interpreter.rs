@@ -2,18 +2,17 @@
 // use self::PimLang::SetVar;
 
 // can't implement Copy
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Copy)]
 
 pub enum Value {
     Float(f32),
     Bool(bool),
     Int(isize),
+    Ptr(usize),
 }
 #[derive(Clone, Debug, PartialEq)]
 pub enum Expr {
-    FloatLiteral(f32),
-    BoolLiteral(bool),
-    IntLiteral(isize),
+    Literal(Value),
     Var(Variable),
     Add(Box<Expr>, Box<Expr>),
     Subtract(Box<Expr>, Box<Expr>),
@@ -25,6 +24,8 @@ pub enum Expr {
     Ceiling(Box<Expr>),
     Modulo(Box<Expr>, Box<Expr>),
     Abs(Box<Expr>),
+    Addr(Variable),
+    Deref(Box<Expr>),
 }
 
 // use std::ops::Add;
@@ -37,13 +38,23 @@ pub enum Expr {
 impl Expr {
     fn evaluate_expr(&self, vars: &VariableStore) -> Value {
         match self {
-            Expr::FloatLiteral(v) => Value::Float(*v),
-            Expr::BoolLiteral(v) => Value::Bool(*v),
-            Expr::IntLiteral(v) => Value::Int(*v),
-            Expr::Var(v) => vars.0.get(v).unwrap().clone(),
+            Expr::Literal(v) => *v,
+            Expr::Var(v) => vars.mem[*vars.env.get(v).unwrap()],
+            Expr::Addr(v) => Value::Ptr(*vars.env.get(v).unwrap()),
+            Expr::Deref(e) => match e.evaluate_expr(vars) {
+                Value::Ptr(a) => vars.mem[a],
+                other => panic!("Deref must be pointer {:?}", other),
+            },
             Expr::Add(v1, v2) => {
                 let lhs = v1.evaluate_expr(vars);
                 let rhs = v2.evaluate_expr(vars);
+
+                // pointer arithmetic: p + i is the address i slots after p
+                if let Value::Ptr(p) = lhs
+                    && let Value::Int(i) = rhs
+                {
+                    return Value::Ptr((p as isize + i) as usize);
+                }
 
                 if let Value::Float(a) = lhs {
                     if let Value::Float(b) = rhs {
@@ -269,23 +280,54 @@ pub enum PimLang {
     Output(Variable),
     If(Expr, Box<PimLang>, Box<PimLang>),
     While(Expr, Box<PimLang>),
-    GetAddr(Variable),
-    Dereference(Variable),
     NearAdd(Variable, Expr, Expr),
     NearMul(Variable, Expr, Expr),
-    NearDot(Variable, Expr, Expr),
+    NearDot(Variable, Expr, Expr, Expr), // dst = dot(a, b, n)
     NearChase(Variable, Expr, Expr),
+    Store(Expr, Expr),      // *p = 4
+    Alloc(Variable, Expr),  // v = new array of n slots
 }
 
 use std::collections::HashMap;
+use std::io::BufRead;
 
 // use crate::interpreter::{self, Expr::{BoolLiteral, FloatLiteral,IntLiteral}, PimLang::SetVar};
 
-pub struct VariableStore(HashMap<Variable, Value>);
+pub struct VariableStore {
+    env: HashMap<Variable, usize>, // Variables store pointers
+    mem: Vec<Value>,               // Actually values
+    input: Box<dyn BufRead>,       // Where Input reads from (stdin by default)
+}
+// pub struct VariableStore(HashMap<Variable, Value>);
+
+// Parses one line of Input: true/false, then an int, then a float
+fn parse_input(s: &str) -> Value {
+    match s {
+        "true" => Value::Bool(true),
+        "false" => Value::Bool(false),
+        _ => {
+            if let Ok(i) = s.parse::<isize>() {
+                Value::Int(i)
+            } else if let Ok(f) = s.parse::<f32>() {
+                Value::Float(f)
+            } else {
+                panic!("Input: can't parse {:?} as a number or bool", s)
+            }
+        }
+    }
+}
 
 impl VariableStore {
     pub fn new() -> Self {
-        VariableStore(HashMap::new())
+        Self::with_input(Box::new(std::io::BufReader::new(std::io::stdin())))
+    }
+    // Reads Input from `input` instead of stdin (e.g. a string in tests)
+    pub fn with_input(input: Box<dyn BufRead>) -> Self {
+        VariableStore {
+            env: HashMap::new(),
+            mem: Vec::new(),
+            input,
+        }
     }
     pub fn interpret(&mut self, prog: &PimLang) {
         match prog {
@@ -294,13 +336,25 @@ impl VariableStore {
                 self.interpret(p2);
             }
             PimLang::SetVar(v, e) => {
-                self.0.insert(v.clone(), e.evaluate_expr(self));
+                if self.env.contains_key(v) {
+                    self.mem[self.env[v]] = e.evaluate_expr(self);
+                } else {
+                    self.mem.push(e.evaluate_expr(self));
+                    self.env.insert(v.clone(), self.mem.len() - 1); // Save address
+                }
             }
             PimLang::Input(v) => {
-                unimplemented!()
+                let mut line = String::new();
+                let n = self.input.read_line(&mut line).expect("Input: failed to read");
+                if n == 0 {
+                    panic!("Input: reached end of input")
+                }
+                let val = parse_input(line.trim());
+                // go through SetVar so an existing slot (and pointers to it) is reused
+                self.interpret(&PimLang::SetVar(v.clone(), Expr::Literal(val)));
             }
             PimLang::Output(v) => {
-                let out_expr = self.0[v].clone();
+                let out_expr = &self.mem[self.env[v]];
                 if let Value::Float(a) = out_expr {
                     println!("{}", a)
                 } else if let Value::Int(a) = out_expr {
@@ -342,52 +396,100 @@ impl VariableStore {
                 }
                 self.interpret(p);
             },
-            PimLang::GetAddr(v) => {
-                unimplemented!()
-            }
-            PimLang::Dereference(v) => {
-                unimplemented!()
-            }
             PimLang::NearAdd(store_v, v1, v2) => {
-                self.0.insert(
+                self.interpret(&PimLang::SetVar(
                     store_v.clone(),
-                    Expr::Add(Box::new(v1.clone()), Box::new(v2.clone())).evaluate_expr(self),
-                );
+                    Expr::Add(Box::new(v1.clone()), Box::new(v2.clone())),
+                ));
+
                 println!("Evaluating Add as PIM instruction...")
             }
             PimLang::NearMul(store_v, v1, v2) => {
-                self.0.insert(
+                self.interpret(&PimLang::SetVar(
                     store_v.clone(),
-                    Expr::Multiply(Box::new(v1.clone()), Box::new(v2.clone())).evaluate_expr(self),
-                );
+                    Expr::Multiply(Box::new(v1.clone()), Box::new(v2.clone())),
+                ));
+
                 println!("Evaluating Multiply as PIM instruction...")
             }
-            PimLang::NearDot(store_v, v1, v2) => {
-                unimplemented!()
+            PimLang::NearDot(store_v, a, b, n) => {
+                let (Value::Ptr(a), Value::Ptr(b)) = (a.evaluate_expr(self), b.evaluate_expr(self))
+                else {
+                    panic!("NearDot needs two array pointers")
+                };
+                let Value::Int(n) = n.evaluate_expr(self) else {
+                    panic!("NearDot length must be an int")
+                };
+                // acc = acc + a[i] * b[i], reusing Add/Multiply for int/float promotion
+                let mut acc = Value::Int(0);
+                for i in 0..n as usize {
+                    acc = Expr::Add(
+                        Box::new(Expr::Literal(acc)),
+                        Box::new(Expr::Multiply(
+                            Box::new(Expr::Literal(self.mem[a + i])),
+                            Box::new(Expr::Literal(self.mem[b + i])),
+                        )),
+                    )
+                    .evaluate_expr(self);
+                }
+                self.interpret(&PimLang::SetVar(store_v.clone(), Expr::Literal(acc)));
+                println!("Evaluating Dot as PIM instruction...")
+            }
+            PimLang::Alloc(v, n) => {
+                let Value::Int(n) = n.evaluate_expr(self) else {
+                    panic!("Alloc size must be an int")
+                };
+                let base = self.mem.len();
+                self.mem.resize(base + n as usize, Value::Int(0));
+                self.interpret(&PimLang::SetVar(v.clone(), Expr::Literal(Value::Ptr(base))));
             }
             PimLang::NearChase(store_v, v, e) => {
-                unimplemented!()
+                // __a__ = 0
+                // store_v = v
+                // while (__a__ < e) {
+                //  store_v = *store_v
+                //  __a__ = __a__ + 1
+                // }
+                let prog = PimLang::Sequence(
+                    Box::new(PimLang::SetVar(store_v.clone(), v.clone())),
+                    Box::new(PimLang::Sequence(
+                        Box::new(PimLang::SetVar(
+                            Variable("__a__".to_string()),
+                            Expr::Literal(Value::Int(0)),
+                        )),
+                        Box::new(PimLang::While(
+                            Expr::Less(
+                                Box::new(Expr::Var(Variable("__a__".to_string()))),
+                                Box::new(e.clone()),
+                            ),
+                            Box::new(PimLang::Sequence(
+                                Box::new(PimLang::SetVar(
+                                    store_v.clone(),
+                                    Expr::Deref(Box::new(Expr::Var(store_v.clone()))),
+                                )),
+                                Box::new(PimLang::SetVar(
+                                    Variable("__a__".to_string()),
+                                    Expr::Add(
+                                        Box::new(Expr::Var(Variable("__a__".to_string()))),
+                                        Box::new(Expr::Literal(Value::Int(1))),
+                                    ),
+                                )),
+                            )),
+                        )),
+                    )),
+                );
+                self.interpret(&prog);
             }
+            PimLang::Store(e1, e2) => match e1.evaluate_expr(self) {
+                Value::Ptr(a) => {
+                    self.mem[a] = e2.evaluate_expr(self);
+                }
+                other => panic!("Store must use Value::Ptr {:?}", other),
+            },
         }
     }
 }
 
-// pub enum Expr {
-//     FloatLiteral(f32),
-//     BoolLiteral(bool),
-//     IntLiteral(isize),
-//     Var(Variable),
-//     Add(Box<Expr>, Box<Expr>),
-//     Subtract(Box<Expr>, Box<Expr>),
-//     Multiply(Box<Expr>, Box<Expr>),
-//     Divide(Box<Expr>, Box<Expr>),
-//     Less(Box<Expr>, Box<Expr>),
-//     Equal(Box<Expr>, Box<Expr>),
-//     Floor(Box<Expr>),
-//     Ceiling(Box<Expr>),
-//     Modulo(Box<Expr>, Box<Expr>),
-//     Abs(Box<Expr>),
-// }
 #[test]
 fn test_basic() {
     //
@@ -404,13 +506,13 @@ fn test_basic() {
         Box::new(PimLang::Sequence(
             Box::new(PimLang::SetVar(
                 Variable("a".to_string()),
-                Expr::IntLiteral(2), // Expr::Ceiling(Box::new(Expr::FloatLiteral(4.5))),
+                Expr::Literal(Value::Int(2)), // Expr::Ceiling(Box::new(Expr::FloatLiteral(4.5))),
             )),
             Box::new(PimLang::SetVar(
                 Variable("b".to_string()),
                 Expr::Add(
-                    Box::new(Expr::IntLiteral(3)),
-                    Box::new(Expr::FloatLiteral(0.14)),
+                    Box::new(Expr::Literal(Value::Int(3))),
+                    Box::new(Expr::Literal(Value::Float(0.14))),
                 ),
             )),
         )),
@@ -423,15 +525,12 @@ fn test_basic() {
         )),
     );
     interpreter.interpret(&prog);
-    assert_eq!(interpreter.0[&Variable("a".to_string())], Value::Int(2));
-    assert_eq!(
-        interpreter.0[&Variable("b".to_string())],
-        Value::Float(3.0 + 0.14)
-    );
-    assert_eq!(
-        interpreter.0[&Variable("c".to_string())],
-        Value::Float(2.0 + (3.0 + 0.14))
-    );
+    let a = &interpreter.mem[interpreter.env[&Variable("a".to_string())]];
+    let b = &interpreter.mem[interpreter.env[&Variable("b".to_string())]];
+    let c = &interpreter.mem[interpreter.env[&Variable("c".to_string())]];
+    assert_eq!(*a, Value::Int(2));
+    assert_eq!(*b, Value::Float(3.0 + 0.14));
+    assert_eq!(*c, Value::Float(2.0 + (3.0 + 0.14)));
     // let prog2 = interpreter.interpret(&prog);
 }
 
@@ -446,24 +545,24 @@ fn test_while() {
     let prog = PimLang::Sequence(
         Box::new(PimLang::SetVar(
             Variable("a".to_string()),
-            Expr::IntLiteral(10),
+            Expr::Literal(Value::Int(10)),
         )),
         Box::new(PimLang::Sequence(
             Box::new(PimLang::SetVar(
                 Variable("b".to_string()),
-                Expr::IntLiteral(5),
+                Expr::Literal(Value::Int(5)),
             )),
             Box::new(PimLang::Sequence(
                 Box::new(PimLang::While(
                     Expr::Less(
                         Box::new(Expr::Var(Variable("a".to_string()))),
-                        Box::new(Expr::IntLiteral(20)),
+                        Box::new(Expr::Literal(Value::Int(20))),
                     ),
                     Box::new(PimLang::SetVar(
                         Variable("a".to_string()),
                         Expr::Add(
                             Box::new(Expr::Var(Variable("a".to_string()))),
-                            Box::new(Expr::IntLiteral(1)),
+                            Box::new(Expr::Literal(Value::Int(1))),
                         ),
                     )),
                 )),
@@ -473,6 +572,222 @@ fn test_while() {
     );
     let mut interpreter = VariableStore::new();
     interpreter.interpret(&prog);
-    assert_eq!(interpreter.0[&Variable("a".to_string())], Value::Int(20));
-    assert_eq!(interpreter.0[&Variable("b".to_string())], Value::Int(5));
+    let a = &interpreter.mem[interpreter.env[&Variable("a".to_string())]];
+    let b = &interpreter.mem[interpreter.env[&Variable("b".to_string())]];
+
+    assert_eq!(*a, Value::Int(20));
+    assert_eq!(*b, Value::Int(5));
+}
+
+#[test]
+fn test_expr() {
+    let mut interpreter = VariableStore::new();
+    // a = (10.3 + 32) + ((5 % 2) * 2.4)
+    let prog = PimLang::SetVar(
+        Variable("a".to_string()),
+        Expr::Add(
+            Box::new(Expr::Add(
+                Box::new(Expr::Literal(Value::Float(10.3))),
+                Box::new(Expr::Literal(Value::Int(34))),
+            )),
+            Box::new(Expr::Multiply(
+                Box::new(Expr::Modulo(
+                    Box::new(Expr::Literal(Value::Int(5))),
+                    Box::new(Expr::Literal(Value::Int(2))),
+                )),
+                Box::new(Expr::Literal(Value::Float(2.4))),
+            )),
+        ),
+    );
+    interpreter.interpret(&prog);
+    let a = &interpreter.mem[interpreter.env[&Variable("a".to_string())]];
+
+    assert_eq!(*a, Value::Float((10.3 + 34.0) + ((5 % 2) as f32 * 2.4)))
+}
+
+// Builds Sequence(s1, Sequence(s2, ...)) from a list of statements.
+#[cfg(test)]
+fn seq(stmts: Vec<PimLang>) -> PimLang {
+    stmts
+        .into_iter()
+        .rev()
+        .reduce(|rest, s| PimLang::Sequence(Box::new(s), Box::new(rest)))
+        .expect("seq needs at least one statement")
+}
+
+#[test]
+fn test_ptr_deref() {
+    // x = 1
+    // p = &x
+    // pp = &p
+    // x = 2
+    // y = *p
+    // z = **pp
+    let v = |s: &str| Variable(s.to_string());
+    let prog = seq(vec![
+        PimLang::SetVar(v("x"), Expr::Literal(Value::Int(1))),
+        PimLang::SetVar(v("p"), Expr::Addr(v("x"))),
+        PimLang::SetVar(v("pp"), Expr::Addr(v("p"))),
+        PimLang::SetVar(v("x"), Expr::Literal(Value::Int(2))),
+        PimLang::SetVar(v("y"), Expr::Deref(Box::new(Expr::Var(v("p"))))),
+        PimLang::SetVar(
+            v("z"),
+            Expr::Deref(Box::new(Expr::Deref(Box::new(Expr::Var(v("pp")))))),
+        ),
+    ]);
+    let mut interpreter = VariableStore::new();
+    interpreter.interpret(&prog);
+    let get = |name: &str| interpreter.mem[interpreter.env[&v(name)]];
+
+    // p holds x's address, and pp holds p's address
+    assert_eq!(get("p"), Value::Ptr(interpreter.env[&v("x")]));
+    assert_eq!(get("pp"), Value::Ptr(interpreter.env[&v("p")]));
+    // reassigning x after taking its address is visible through p and pp
+    assert_eq!(get("y"), Value::Int(2));
+    assert_eq!(get("z"), Value::Int(2));
+}
+
+#[test]
+fn test_ptr_store() {
+    // x = 1
+    // p = &x
+    // pp = &p
+    // *p = 5
+    // **pp = *p + 1
+    let v = |s: &str| Variable(s.to_string());
+    let prog = seq(vec![
+        PimLang::SetVar(v("x"), Expr::Literal(Value::Int(1))),
+        PimLang::SetVar(v("p"), Expr::Addr(v("x"))),
+        PimLang::SetVar(v("pp"), Expr::Addr(v("p"))),
+        PimLang::Store(Expr::Var(v("p")), Expr::Literal(Value::Int(5))),
+        PimLang::Store(
+            Expr::Deref(Box::new(Expr::Var(v("pp")))),
+            Expr::Add(
+                Box::new(Expr::Deref(Box::new(Expr::Var(v("p"))))),
+                Box::new(Expr::Literal(Value::Int(1))),
+            ),
+        ),
+    ]);
+    let mut interpreter = VariableStore::new();
+    interpreter.interpret(&prog);
+    let get = |name: &str| interpreter.mem[interpreter.env[&v(name)]];
+
+    // both writes landed in x, and the pointers themselves are unchanged
+    assert_eq!(get("x"), Value::Int(6));
+    assert_eq!(get("p"), Value::Ptr(interpreter.env[&v("x")]));
+}
+
+#[test]
+fn test_near_chase() {
+    // x = 42
+    // p1 = &x
+    // p2 = &p1
+    // p3 = &p2
+    // r0 = near_chase(p3, 0)   // p3
+    // r1 = near_chase(p3, 1)   // *p3
+    // r2 = near_chase(p3, 2)   // **p3
+    // r3 = near_chase(p3, 3)   // ***p3
+    let v = |s: &str| Variable(s.to_string());
+    let chase = |dst: &str, n: isize| {
+        PimLang::NearChase(v(dst), Expr::Var(v("p3")), Expr::Literal(Value::Int(n)))
+    };
+    let prog = seq(vec![
+        PimLang::SetVar(v("x"), Expr::Literal(Value::Int(42))),
+        PimLang::SetVar(v("p1"), Expr::Addr(v("x"))),
+        PimLang::SetVar(v("p2"), Expr::Addr(v("p1"))),
+        PimLang::SetVar(v("p3"), Expr::Addr(v("p2"))),
+        chase("r0", 0),
+        chase("r1", 1),
+        chase("r2", 2),
+        chase("r3", 3),
+    ]);
+    let mut interpreter = VariableStore::new();
+    interpreter.interpret(&prog);
+    let get = |name: &str| interpreter.mem[interpreter.env[&v(name)]];
+    let addr = |name: &str| Value::Ptr(interpreter.env[&v(name)]);
+
+    // each extra step follows one more level of the chain
+    assert_eq!(get("r0"), addr("p2"));
+    assert_eq!(get("r1"), addr("p1"));
+    assert_eq!(get("r2"), addr("x"));
+    assert_eq!(get("r3"), Value::Int(42));
+    // chasing reads through p3 without changing it
+    assert_eq!(get("p3"), addr("p2"));
+}
+
+#[test]
+fn test_near_dot() {
+    // a = alloc(3)
+    // b = alloc(3)
+    // a[0..3] = {1, 2, 3}
+    // b[0..3] = {4, 5.5, 6}
+    // d = near_dot(a, b, 3)    // 1*4 + 2*5.5 + 3*6 = 33.0
+    // a1 = a[1]                // *(a + 1)
+    let v = |s: &str| Variable(s.to_string());
+    let int = |n: isize| Expr::Literal(Value::Int(n));
+    // a[i] = val   is   Store(a + i, val)
+    let set = |arr: &str, i: isize, val: Expr| {
+        PimLang::Store(Expr::Add(Box::new(Expr::Var(v(arr))), Box::new(int(i))), val)
+    };
+    let prog = seq(vec![
+        PimLang::Alloc(v("a"), int(3)),
+        PimLang::Alloc(v("b"), int(3)),
+        set("a", 0, int(1)),
+        set("a", 1, int(2)),
+        set("a", 2, int(3)),
+        set("b", 0, int(4)),
+        set("b", 1, Expr::Literal(Value::Float(5.5))),
+        set("b", 2, int(6)),
+        PimLang::NearDot(v("d"), Expr::Var(v("a")), Expr::Var(v("b")), int(3)),
+        PimLang::SetVar(
+            v("a1"),
+            Expr::Deref(Box::new(Expr::Add(
+                Box::new(Expr::Var(v("a"))),
+                Box::new(int(1)),
+            ))),
+        ),
+    ]);
+    let mut interpreter = VariableStore::new();
+    interpreter.interpret(&prog);
+    let get = |name: &str| interpreter.mem[interpreter.env[&v(name)]];
+
+    assert_eq!(get("d"), Value::Float(33.0));
+    assert_eq!(get("a1"), Value::Int(2));
+}
+
+#[test]
+fn test_input() {
+    // x = 0
+    // p = &x
+    // input(a)        // 5
+    // input(b)        // 2.5
+    // input(c)        // true
+    // input(x)        // "  -7  "
+    // s = a + b
+    // y = *p
+    let v = |s: &str| Variable(s.to_string());
+    let prog = seq(vec![
+        PimLang::SetVar(v("x"), Expr::Literal(Value::Int(0))),
+        PimLang::SetVar(v("p"), Expr::Addr(v("x"))),
+        PimLang::Input(v("a")),
+        PimLang::Input(v("b")),
+        PimLang::Input(v("c")),
+        PimLang::Input(v("x")),
+        PimLang::SetVar(
+            v("s"),
+            Expr::Add(Box::new(Expr::Var(v("a"))), Box::new(Expr::Var(v("b")))),
+        ),
+        PimLang::SetVar(v("y"), Expr::Deref(Box::new(Expr::Var(v("p"))))),
+    ]);
+    let input = "5\n2.5\ntrue\n  -7  \n";
+    let mut interpreter = VariableStore::with_input(Box::new(input.as_bytes()));
+    interpreter.interpret(&prog);
+    let get = |name: &str| interpreter.mem[interpreter.env[&v(name)]];
+
+    assert_eq!(get("a"), Value::Int(5));
+    assert_eq!(get("b"), Value::Float(2.5));
+    assert_eq!(get("c"), Value::Bool(true));
+    assert_eq!(get("s"), Value::Float(7.5));
+    // input into x landed in x's existing slot, so p still sees it
+    assert_eq!(get("y"), Value::Int(-7));
 }
