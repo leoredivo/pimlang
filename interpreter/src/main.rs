@@ -1,16 +1,14 @@
-#[path = "interpreter.rs"]
-pub mod interpreter;
-
+use interpreter::{Expr, Expr::{BoolLiteral, FloatLiteral, IntLiteral}, PimLang, Variable, VariableStore, };
 // pub enum Literal {
 
 // }
 // use crate::interpreter::{self, Expr::{BoolLiteral, FloatLiteral,IntLiteral}, PimLang::SetVar};
 
-use crate::interpreter::Expr;
-use crate::interpreter::Expr::BoolLiteral;
-use crate::interpreter::PimLang;
-use crate::interpreter::Variable;
-use crate::interpreter::VariableStore;
+// use crate::interpreter::Expr;
+// use crate::interpreter::Expr::BoolLiteral;
+// use crate::interpreter::PimLang;
+// use crate::interpreter::Variable;
+// use crate::interpreter::VariableStore;
 
 fn main() {
     let mut interpreter = VariableStore::new();

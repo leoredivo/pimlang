@@ -1,9 +1,15 @@
-use crate::Expr::{BoolLiteral, FloatLiteral, IntLiteral};
-use crate::PimLang::SetVar;
+// use self::Expr::{BoolLiteral, FloatLiteral, IntLiteral};
+// use self::PimLang::SetVar;
 
 // can't implement Copy
 #[derive(Clone, Debug, PartialEq)]
 
+pub enum Value {
+    FloatLiteral(f32),
+    BoolLiteral(bool),
+    IntLiteral(isize),
+}
+#[derive(Clone, Debug, PartialEq)]
 pub enum Expr {
     FloatLiteral(f32),
     BoolLiteral(bool),
@@ -28,28 +34,28 @@ pub enum Expr {
 //     }
 // }
 impl Expr {
-    fn evaluate_expr(&mut self) -> Expr {
+    fn evaluate_expr(&self) -> Value {
         match self {
-            Expr::FloatLiteral(v) => FloatLiteral(*v),
-            Expr::BoolLiteral(v) => BoolLiteral(*v),
-            Expr::IntLiteral(v) => IntLiteral(*v),
+            Expr::FloatLiteral(v) => Value::FloatLiteral(*v),
+            Expr::BoolLiteral(v) => Value::BoolLiteral(*v),
+            Expr::IntLiteral(v) => Value::IntLiteral(*v),
             Expr::Add(v1, v2) => {
                 let lhs = v1.evaluate_expr();
                 let rhs = v2.evaluate_expr();
 
-                if let Expr::FloatLiteral(a) = lhs {
-                    if let Expr::FloatLiteral(b) = rhs {
-                        Expr::FloatLiteral(a + b)
-                    } else if let Expr::IntLiteral(b) = rhs {
-                        Expr::FloatLiteral(a + (b as f32))
+                if let Value::FloatLiteral(a) = lhs {
+                    if let Value::FloatLiteral(b) = rhs {
+                        Value::FloatLiteral(a + b)
+                    } else if let Value::IntLiteral(b) = rhs {
+                        Value::FloatLiteral(a + (b as f32))
                     } else {
                         panic!("Tried to add non-number!")
                     }
-                } else if let Expr::IntLiteral(a) = lhs {
-                    if let Expr::FloatLiteral(b) = rhs {
-                        Expr::FloatLiteral((a as f32) + b)
-                    } else if let Expr::IntLiteral(b) = rhs {
-                        Expr::IntLiteral(a + b)
+                } else if let Value::IntLiteral(a) = lhs {
+                    if let Value::FloatLiteral(b) = rhs {
+                        Value::FloatLiteral((a as f32) + b)
+                    } else if let Value::IntLiteral(b) = rhs {
+                        Value::IntLiteral(a + b)
                     } else {
                         panic!("Tried to add non-number!")
                     }
@@ -61,19 +67,19 @@ impl Expr {
                 let lhs = v1.evaluate_expr(); //v1.evaluate_expr();
                 let rhs = v2.evaluate_expr(); //v2.evaluate_expr();
 
-                if let Expr::FloatLiteral(a) = lhs {
-                    if let Expr::FloatLiteral(b) = rhs {
-                        Expr::FloatLiteral(a - b)
-                    } else if let Expr::IntLiteral(b) = rhs {
-                        Expr::FloatLiteral(a - (b as f32))
+                if let Value::FloatLiteral(a) = lhs {
+                    if let Value::FloatLiteral(b) = rhs {
+                        Value::FloatLiteral(a - b)
+                    } else if let Value::IntLiteral(b) = rhs {
+                        Value::FloatLiteral(a - (b as f32))
                     } else {
                         panic!("Tried to subtract non-number!")
                     }
-                } else if let Expr::IntLiteral(a) = lhs {
-                    if let Expr::FloatLiteral(b) = rhs {
-                        Expr::FloatLiteral((a as f32) - b)
-                    } else if let Expr::IntLiteral(b) = rhs {
-                        Expr::IntLiteral(a - b)
+                } else if let Value::IntLiteral(a) = lhs {
+                    if let Value::FloatLiteral(b) = rhs {
+                        Value::FloatLiteral((a as f32) - b)
+                    } else if let Value::IntLiteral(b) = rhs {
+                        Value::IntLiteral(a - b)
                     } else {
                         panic!("Tried to subtract non-number!")
                     }
@@ -85,19 +91,19 @@ impl Expr {
                 let lhs = v1.evaluate_expr();
                 let rhs = v2.evaluate_expr();
 
-                if let Expr::FloatLiteral(a) = lhs {
-                    if let Expr::FloatLiteral(b) = rhs {
-                        Expr::FloatLiteral(a * b)
-                    } else if let Expr::IntLiteral(b) = rhs {
-                        Expr::FloatLiteral(a * (b as f32))
+                if let Value::FloatLiteral(a) = lhs {
+                    if let Value::FloatLiteral(b) = rhs {
+                        Value::FloatLiteral(a * b)
+                    } else if let Value::IntLiteral(b) = rhs {
+                        Value::FloatLiteral(a * (b as f32))
                     } else {
                         panic!("Tried to multiply non-number!")
                     }
-                } else if let Expr::IntLiteral(a) = lhs {
-                    if let Expr::FloatLiteral(b) = rhs {
-                        Expr::FloatLiteral((a as f32) * b)
-                    } else if let Expr::IntLiteral(b) = rhs {
-                        Expr::IntLiteral(a * b)
+                } else if let Value::IntLiteral(a) = lhs {
+                    if let Value::FloatLiteral(b) = rhs {
+                        Value::FloatLiteral((a as f32) * b)
+                    } else if let Value::IntLiteral(b) = rhs {
+                        Value::IntLiteral(a * b)
                     } else {
                         panic!("Tried to multiply non-number!")
                     }
@@ -109,19 +115,19 @@ impl Expr {
                 let lhs = v1.evaluate_expr();
                 let rhs = v2.evaluate_expr();
 
-                if let Expr::FloatLiteral(a) = lhs {
-                    if let Expr::FloatLiteral(b) = rhs {
-                        Expr::FloatLiteral(a / b)
-                    } else if let Expr::IntLiteral(b) = rhs {
-                        Expr::FloatLiteral(a / (b as f32))
+                if let Value::FloatLiteral(a) = lhs {
+                    if let Value::FloatLiteral(b) = rhs {
+                        Value::FloatLiteral(a / b)
+                    } else if let Value::IntLiteral(b) = rhs {
+                        Value::FloatLiteral(a / (b as f32))
                     } else {
                         panic!("Tried to divide non-number!")
                     }
-                } else if let Expr::IntLiteral(a) = lhs {
-                    if let Expr::FloatLiteral(b) = rhs {
-                        Expr::FloatLiteral((a as f32) / b)
-                    } else if let Expr::IntLiteral(b) = rhs {
-                        Expr::IntLiteral(a / b)
+                } else if let Value::IntLiteral(a) = lhs {
+                    if let Value::FloatLiteral(b) = rhs {
+                        Value::FloatLiteral((a as f32) / b)
+                    } else if let Value::IntLiteral(b) = rhs {
+                        Value::IntLiteral(a / b)
                     } else {
                         panic!("Tried to divide non-number!")
                     }
@@ -133,35 +139,35 @@ impl Expr {
                 let lhs = v1.evaluate_expr();
                 let rhs = v2.evaluate_expr();
 
-                if let Expr::FloatLiteral(a) = lhs {
-                    if let Expr::FloatLiteral(b) = rhs {
-                        Expr::BoolLiteral(a < b)
-                    } else if let Expr::IntLiteral(b) = rhs {
-                        Expr::BoolLiteral(a < (b as f32))
+                if let Value::FloatLiteral(a) = lhs {
+                    if let Value::FloatLiteral(b) = rhs {
+                        Value::BoolLiteral(a < b)
+                    } else if let Value::IntLiteral(b) = rhs {
+                        Value::BoolLiteral(a < (b as f32))
                     }
                     // bools get promoted to floats when compared in C
-                    else if let Expr::BoolLiteral(b) = rhs {
-                        Expr::BoolLiteral(a < b as isize as f32)
+                    else if let Value::BoolLiteral(b) = rhs {
+                        Value::BoolLiteral(a < b as isize as f32)
                     } else {
                         panic!("Tried to compare non-number!")
                     }
-                } else if let Expr::IntLiteral(a) = lhs {
-                    if let Expr::FloatLiteral(b) = rhs {
-                        Expr::BoolLiteral((a as f32) < b)
-                    } else if let Expr::IntLiteral(b) = rhs {
-                        Expr::BoolLiteral(a < b)
-                    } else if let Expr::BoolLiteral(b) = rhs {
-                        Expr::BoolLiteral(a < b as isize)
+                } else if let Value::IntLiteral(a) = lhs {
+                    if let Value::FloatLiteral(b) = rhs {
+                        Value::BoolLiteral((a as f32) < b)
+                    } else if let Value::IntLiteral(b) = rhs {
+                        Value::BoolLiteral(a < b)
+                    } else if let Value::BoolLiteral(b) = rhs {
+                        Value::BoolLiteral(a < b as isize)
                     } else {
                         panic!("Tried to compare non-number!")
                     }
-                } else if let Expr::BoolLiteral(a) = lhs {
-                    if let Expr::FloatLiteral(b) = rhs {
-                        Expr::BoolLiteral(((a as isize) as f32) < b)
-                    } else if let Expr::IntLiteral(b) = rhs {
-                        Expr::BoolLiteral((a as isize) < b)
-                    } else if let Expr::BoolLiteral(b) = rhs {
-                        Expr::BoolLiteral(a < b)
+                } else if let Value::BoolLiteral(a) = lhs {
+                    if let Value::FloatLiteral(b) = rhs {
+                        Value::BoolLiteral(((a as isize) as f32) < b)
+                    } else if let Value::IntLiteral(b) = rhs {
+                        Value::BoolLiteral((a as isize) < b)
+                    } else if let Value::BoolLiteral(b) = rhs {
+                        Value::BoolLiteral(a < b)
                     } else {
                         panic!("Tried to compare non-number!")
                     }
@@ -173,33 +179,33 @@ impl Expr {
                 let lhs = v1.evaluate_expr();
                 let rhs = v2.evaluate_expr();
 
-                if let Expr::FloatLiteral(a) = lhs {
-                    if let Expr::FloatLiteral(b) = rhs {
-                        Expr::BoolLiteral(a == b)
-                    } else if let Expr::IntLiteral(b) = rhs {
-                        Expr::BoolLiteral(a == (b as f32))
-                    } else if let Expr::BoolLiteral(b) = rhs {
-                        Expr::BoolLiteral(a < b as isize as f32)
+                if let Value::FloatLiteral(a) = lhs {
+                    if let Value::FloatLiteral(b) = rhs {
+                        Value::BoolLiteral(a == b)
+                    } else if let Value::IntLiteral(b) = rhs {
+                        Value::BoolLiteral(a == (b as f32))
+                    } else if let Value::BoolLiteral(b) = rhs {
+                        Value::BoolLiteral(a == b as isize as f32)
                     } else {
                         panic!("Tried to compare non-number!")
                     }
-                } else if let Expr::IntLiteral(a) = lhs {
-                    if let Expr::FloatLiteral(b) = rhs {
-                        Expr::BoolLiteral((a as f32) == b)
-                    } else if let Expr::IntLiteral(b) = rhs {
-                        Expr::BoolLiteral(a == b)
-                    } else if let Expr::BoolLiteral(b) = rhs {
-                        Expr::BoolLiteral(a < b as isize)
+                } else if let Value::IntLiteral(a) = lhs {
+                    if let Value::FloatLiteral(b) = rhs {
+                        Value::BoolLiteral((a as f32) == b)
+                    } else if let Value::IntLiteral(b) = rhs {
+                        Value::BoolLiteral(a == b)
+                    } else if let Value::BoolLiteral(b) = rhs {
+                        Value::BoolLiteral(a == b as isize)
                     } else {
                         panic!("Tried to compare non-number!")
                     }
-                } else if let Expr::BoolLiteral(a) = lhs {
-                    if let Expr::FloatLiteral(b) = rhs {
-                        Expr::BoolLiteral(((a as isize) as f32) < b)
-                    } else if let Expr::IntLiteral(b) = rhs {
-                        Expr::BoolLiteral((a as isize) < b)
-                    } else if let Expr::BoolLiteral(b) = rhs {
-                        Expr::BoolLiteral(a < b)
+                } else if let Value::BoolLiteral(a) = lhs {
+                    if let Value::FloatLiteral(b) = rhs {
+                        Value::BoolLiteral(((a as isize) as f32) == b)
+                    } else if let Value::IntLiteral(b) = rhs {
+                        Value::BoolLiteral((a as isize) == b)
+                    } else if let Value::BoolLiteral(b) = rhs {
+                        Value::BoolLiteral(a == b)
                     } else {
                         panic!("Tried to compare non-number!")
                     }
@@ -209,27 +215,28 @@ impl Expr {
             }
             Expr::Floor(v) => {
                 let rhs = v.evaluate_expr();
-                if let Expr::FloatLiteral(a) = rhs {
-                    Expr::FloatLiteral(a.floor())
+                if let Value::FloatLiteral(a) = rhs {
+                    Value::FloatLiteral(a.floor())
                 } else {
                     panic!("Tried to floor a non-float!")
                 }
             }
             Expr::Ceiling(v) => {
                 let rhs = v.evaluate_expr();
-                if let Expr::FloatLiteral(a) = rhs {
-                    Expr::FloatLiteral(a.ceil())
+                if let Value::FloatLiteral(a) = rhs {
+                    Value::FloatLiteral(a.ceil())
                 } else {
-                    panic!("Tried to floor a non-float!")
+                    panic!("Tried to ceil a non-float!")
                 }
             }
             Expr::Modulo(v1, v2) => {
                 let lhs = v1.evaluate_expr();
                 let rhs = v2.evaluate_expr();
-                if let Expr::IntLiteral(a) = lhs
-                    && let Expr::IntLiteral(b) = rhs
+                
+                if let Value::IntLiteral(a) = lhs
+                    && let Value::IntLiteral(b) = rhs
                 {
-                    Expr::IntLiteral(a % b)
+                    Value::IntLiteral(a % b)
                 } else {
                     panic!("Tried to modulo a non-int!")
                 }
@@ -237,12 +244,12 @@ impl Expr {
             Expr::Abs(v) => {
                 // !unimplemented!()
                 let rhs = v.evaluate_expr();
-                if let Expr::FloatLiteral(a) = rhs {
-                    Expr::FloatLiteral(a.abs())
-                } else if let Expr::IntLiteral(a) = rhs {
-                    Expr::IntLiteral(a.abs())
+                if let Value::FloatLiteral(a) = rhs {
+                    Value::FloatLiteral(a.abs())
+                } else if let Value::IntLiteral(a) = rhs {
+                    Value::IntLiteral(a.abs())
                 } else {
-                    panic!("Tried to modulo a non-number!")
+                    panic!("Tried to abs a non-number!")
                 }
             }
         }
@@ -262,17 +269,17 @@ pub enum PimLang {
     While(Expr, Box<PimLang>),
     GetAddr(Variable),
     Dereference(Variable),
-    NearAdd(Variable, Variable, Variable),
-    NearMul(Variable, Variable, Variable),
-    NearDot(Variable, Variable, Variable),
-    NearChase(Variable, Variable, Expr),
+    NearAdd(Variable, Expr, Expr),
+    NearMul(Variable, Expr, Expr),
+    NearDot(Variable, Expr, Expr),
+    NearChase(Variable, Expr, Expr),
 }
 
 use std::collections::HashMap;
 
 // use crate::interpreter::{self, Expr::{BoolLiteral, FloatLiteral,IntLiteral}, PimLang::SetVar};
 
-pub struct VariableStore(HashMap<Variable, Expr>);
+pub struct VariableStore(HashMap<Variable, Value>);
 
 impl VariableStore {
     pub fn new() -> Self {
@@ -285,18 +292,18 @@ impl VariableStore {
                 self.interpret(p2);
             }
             PimLang::SetVar(v, e) => {
-                self.0.insert(v.clone(), e.clone());
+                self.0.insert(v.clone(), e.evaluate_expr());
             }
             PimLang::Input(v) => {
                 unimplemented!()
             }
             PimLang::Output(v) => {
-                let out_expr = self.0[v].clone().evaluate_expr();
-                if let Expr::FloatLiteral(a) = out_expr {
+                let out_expr = self.0[v].clone();
+                if let Value::FloatLiteral(a) = out_expr {
                     println!("{}", a)
-                } else if let Expr::IntLiteral(a) = out_expr {
+                } else if let Value::IntLiteral(a) = out_expr {
                     println!("{}", a)
-                } else if let Expr::IntLiteral(a) = out_expr {
+                } else if let Value::BoolLiteral(a) = out_expr {
                     println!("{}", a)
                 } else {
                     panic!("Something has gone wrong!")
@@ -305,11 +312,11 @@ impl VariableStore {
             PimLang::If(e, p1, p2) => {
                 let if_expr = e.clone().evaluate_expr();
                 let mut if_val = false;
-                if let Expr::FloatLiteral(a) = if_expr {
+                if let Value::FloatLiteral(a) = if_expr {
                     if_val = a != 0.0;
-                } else if let Expr::IntLiteral(a) = if_expr {
+                } else if let Value::IntLiteral(a) = if_expr {
                     if_val = a != 0;
-                } else if let Expr::BoolLiteral(a) = if_expr {
+                } else if let Value::BoolLiteral(a) = if_expr {
                     if_val = a;
                 }
                 if if_val {
@@ -319,14 +326,14 @@ impl VariableStore {
                 }
             }
             PimLang::While(e, p) => {
-                while true {
+                loop {
                     let if_expr = e.clone().evaluate_expr();
                     let mut if_val = false;
-                    if let Expr::FloatLiteral(a) = if_expr {
+                    if let Value::FloatLiteral(a) = if_expr {
                         if_val = a != 0.0;
-                    } else if let Expr::IntLiteral(a) = if_expr {
+                    } else if let Value::IntLiteral(a) = if_expr {
                         if_val = a != 0;
-                    } else if let Expr::BoolLiteral(a) = if_expr {
+                    } else if let Value::BoolLiteral(a) = if_expr {
                         if_val = a;
                     }
                     if !if_val {
@@ -342,22 +349,16 @@ impl VariableStore {
                 unimplemented!()
             }
             PimLang::NearAdd(store_v, v1, v2) => {
-                let expr_1 = self.0[v1].clone();
-                let expr_2 = self.0[v2].clone();
-
                 self.0.insert(
                     store_v.clone(),
-                    Expr::Add(Box::new(expr_1), Box::new(expr_2)).evaluate_expr(),
+                    Expr::Add(Box::new(v1.clone()), Box::new(v2.clone())).evaluate_expr(),
                 );
                 println!("Evaluating Add as PIM instruction...")
             }
             PimLang::NearMul(store_v, v1, v2) => {
-                let expr_1 = self.0[v1].clone();
-                let expr_2 = self.0[v2].clone();
-
                 self.0.insert(
                     store_v.clone(),
-                    Expr::Multiply(Box::new(expr_1), Box::new(expr_2)).evaluate_expr(),
+                    Expr::Multiply(Box::new(v1.clone()), Box::new(v2.clone())).evaluate_expr(),
                 );
                 println!("Evaluating Multiply as PIM instruction...")
             }
