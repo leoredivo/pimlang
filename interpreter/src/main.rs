@@ -1,4 +1,8 @@
-use interpreter::{Expr, Expr::{BoolLiteral, FloatLiteral, IntLiteral}, PimLang, Variable, VariableStore, };
+use interpreter::{
+    Expr,
+    Expr::{BoolLiteral, FloatLiteral, IntLiteral},
+    PimLang, Variable, VariableStore,
+};
 // pub enum Literal {
 
 // }
