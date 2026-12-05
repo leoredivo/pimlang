@@ -19,7 +19,9 @@ pub enum Expr {
     Multiply(Box<Expr>, Box<Expr>),
     Divide(Box<Expr>, Box<Expr>),
     Less(Box<Expr>, Box<Expr>),
+    Greater(Box<Expr>, Box<Expr>),
     Equal(Box<Expr>, Box<Expr>),
+    NEqual(Box<Expr>, Box<Expr>),
     Floor(Box<Expr>),
     Ceiling(Box<Expr>),
     Modulo(Box<Expr>, Box<Expr>),
@@ -174,13 +176,33 @@ impl Expr {
                     } else {
                         panic!("Tried to compare non-number!")
                     }
-                } else if let Value::Bool(a) = lhs {
+                } else {
+                    panic!("Tried to compare non-number!")
+                }
+            }
+            Expr::Greater(v1, v2) => {
+                let lhs = v1.evaluate_expr(vars);
+                let rhs = v2.evaluate_expr(vars);
+
+                if let Value::Float(a) = lhs {
                     if let Value::Float(b) = rhs {
-                        Value::Bool(((a as isize) as f32) < b)
+                        Value::Bool(a > b)
                     } else if let Value::Int(b) = rhs {
-                        Value::Bool((a as isize) < b)
+                        Value::Bool(a > (b as f32))
+                    }
+                    // bools get promoted to floats when compared in C
+                    else if let Value::Bool(b) = rhs {
+                        Value::Bool(a > b as isize as f32)
+                    } else {
+                        panic!("Tried to compare non-number!")
+                    }
+                } else if let Value::Int(a) = lhs {
+                    if let Value::Float(b) = rhs {
+                        Value::Bool((a as f32) > b)
+                    } else if let Value::Int(b) = rhs {
+                        Value::Bool(a > b)
                     } else if let Value::Bool(b) = rhs {
-                        Value::Bool(a < b)
+                        Value::Bool(a > b as isize)
                     } else {
                         panic!("Tried to compare non-number!")
                     }
@@ -219,6 +241,44 @@ impl Expr {
                         Value::Bool((a as isize) == b)
                     } else if let Value::Bool(b) = rhs {
                         Value::Bool(a == b)
+                    } else {
+                        panic!("Tried to compare non-number!")
+                    }
+                } else {
+                    panic!("Tried to compare non-number!")
+                }
+            }
+            Expr::NEqual(v1, v2) => {
+                let lhs = v1.evaluate_expr(vars);
+                let rhs = v2.evaluate_expr(vars);
+
+                if let Value::Float(a) = lhs {
+                    if let Value::Float(b) = rhs {
+                        Value::Bool(a != b)
+                    } else if let Value::Int(b) = rhs {
+                        Value::Bool(a != (b as f32))
+                    } else if let Value::Bool(b) = rhs {
+                        Value::Bool(a != b as isize as f32)
+                    } else {
+                        panic!("Tried to compare non-number!")
+                    }
+                } else if let Value::Int(a) = lhs {
+                    if let Value::Float(b) = rhs {
+                        Value::Bool((a as f32) != b)
+                    } else if let Value::Int(b) = rhs {
+                        Value::Bool(a != b)
+                    } else if let Value::Bool(b) = rhs {
+                        Value::Bool(a != b as isize)
+                    } else {
+                        panic!("Tried to compare non-number!")
+                    }
+                } else if let Value::Bool(a) = lhs {
+                    if let Value::Float(b) = rhs {
+                        Value::Bool(((a as isize) as f32) != b)
+                    } else if let Value::Int(b) = rhs {
+                        Value::Bool((a as isize) != b)
+                    } else if let Value::Bool(b) = rhs {
+                        Value::Bool(a != b)
                     } else {
                         panic!("Tried to compare non-number!")
                     }
@@ -280,6 +340,9 @@ pub enum PimLang {
     Output(Variable),
     If(Expr, Box<PimLang>, Box<PimLang>),
     While(Expr, Box<PimLang>),
+    For(Expr /* Bool op */, 
+        Box<PimLang> /* SetVar */, 
+        Box<PimLang> /* inner loop */),
     NearAdd(Variable, Expr, Expr),
     NearMul(Variable, Expr, Expr),
     NearDot(Variable, Expr, Expr, Expr), // dst = dot(a, b, n)
@@ -396,6 +459,25 @@ impl VariableStore {
                 }
                 self.interpret(p);
             },
+            PimLang::For(e, set2, in_loop) => loop {
+                // break condition
+                let if_expr = e.evaluate_expr(self);
+                let mut if_val = false;
+                if let Value::Float(a) = if_expr {
+                    if_val = a != 0.0;
+                } else if let Value::Int(a) = if_expr {
+                    if_val = a != 0;
+                } else if let Value::Bool(a) = if_expr {
+                    if_val = a;
+                }
+                if !if_val {
+                    break;
+                }
+                // update variable
+                self.interpret(in_loop);
+                self.interpret(set2);
+
+            }
             PimLang::NearAdd(store_v, v1, v2) => {
                 self.interpret(&PimLang::SetVar(
                     store_v.clone(),
@@ -577,6 +659,55 @@ fn test_while() {
 
     assert_eq!(*a, Value::Int(20));
     assert_eq!(*b, Value::Int(5));
+}
+
+#[test]
+fn test_for() {
+    // sum = 0
+    // i = 0
+    // for (; i < 5; i = i + 1) {
+    // sum = sum + i
+    // }
+    let prog = PimLang::Sequence(
+        Box::new(PimLang::SetVar(
+            Variable("sum".to_string()),
+            Expr::Literal(Value::Int(0)),
+        )),
+        Box::new(PimLang::Sequence(
+            Box::new(PimLang::SetVar(
+                Variable("i".to_string()),
+                Expr::Literal(Value::Int(0)),
+            )),
+            Box::new(PimLang::For(
+                Expr::Less(
+                    Box::new(Expr::Var(Variable("i".to_string()))),
+                    Box::new(Expr::Literal(Value::Int(5))),
+                ),
+                Box::new(PimLang::SetVar(
+                    Variable("i".to_string()),
+                    Expr::Add(
+                        Box::new(Expr::Var(Variable("i".to_string()))),
+                        Box::new(Expr::Literal(Value::Int(1))),
+                    ),
+                )),
+                Box::new(PimLang::SetVar(
+                    Variable("sum".to_string()),
+                    Expr::Add(
+                        Box::new(Expr::Var(Variable("sum".to_string()))),
+                        Box::new(Expr::Var(Variable("i".to_string()))),
+                    ),
+                )),
+            )),
+        )),
+    );
+    let mut interpreter = VariableStore::new();
+    interpreter.interpret(&prog);
+    let sum = &interpreter.mem[interpreter.env[&Variable("sum".to_string())]];
+    let i = &interpreter.mem[interpreter.env[&Variable("i".to_string())]];
+
+    // body runs for i = 0..4, so sum = 0 + 1 + 2 + 3 + 4
+    assert_eq!(*sum, Value::Int(10));
+    assert_eq!(*i, Value::Int(5));
 }
 
 #[test]
