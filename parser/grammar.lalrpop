@@ -1,0 +1,137 @@
+use crate::ast::*;
+use std::str::FromStr;
+use lalrpop_util::ParseError;
+
+grammar;
+
+extern {
+    type Error = String;
+}
+
+match {
+    r"\s*" => { },
+    r"//[^\n\r]*[\n\r]*" => { },
+} else {
+    _
+}
+
+
+
+pub Expr: Box<Expr> = {
+    <l:Expr> "||" <r:AndExpr> => Box::new(Expr::BinOp(l, BinOp::Or, r)),
+    AndExpr,
+};
+
+AndExpr: Box<Expr> = {
+    <l:AndExpr> "&&" <r:Compare> => Box::new(Expr::BinOp(l, BinOp::And, r)),
+    Compare,
+};
+
+Compare: Box<Expr> = {
+    <l:Expr> "<"  <r:Sum> => Box::new(Expr::BinOp(l, BinOp::Less, r)),
+    <l:Expr> "<="  <r:Sum> => Box::new(Expr::BinOp(l, BinOp::LessEq, r)),
+    <l:Expr> "==" <r:Sum> => Box::new(Expr::BinOp(l, BinOp::Equal, r)),
+    <l:Expr> "!=" <r:Sum> => Box::new(Expr::BinOp(l, BinOp::NotEq, r)),
+    <l:Expr> ">=" <r:Sum> => Box::new(Expr::BinOp(l, BinOp::GreaterEq, r)),
+    <l:Expr> ">" <r:Sum> => Box::new(Expr::BinOp(l, BinOp::Greater, r)),
+    Sum,
+};
+
+Sum: Box<Expr> = {
+    <l:Sum> "+" <r:Factor> => Box::new(Expr::BinOp(l, BinOp::Add, r)),
+    <l:Sum> "-" <r:Factor> => Box::new(Expr::BinOp(l, BinOp::Sub, r)),
+    Factor,
+};
+
+Factor: Box<Expr> = {
+    <l:Factor> "*" <r:Unary> => Box::new(Expr::BinOp(l, BinOp::Mul, r)),
+    <l:Factor> "/" <r:Unary> => Box::new(Expr::BinOp(l, BinOp::Div, r)),
+    <l:Factor> "%" <r:Unary> => Box::new(Expr::BinOp(l, BinOp::Mod, r)),
+    Unary,
+};
+
+Unary: Box<Expr> = {
+    "*" <e:Unary> => Box::new(Expr::Deref(e)),
+    "-" <e:Unary> => Box::new(Expr::UnOp(UnOp::Neg, e)),
+    "!" <e:Unary> => Box::new(Expr::UnOp(UnOp::Not, e)),
+    "&" <id:Id>   => Box::new(Expr::AddrOf(id)),
+    Arr,
+};
+
+Arr: Box<Expr> = {
+    <a:Arr> "[" <i:Expr> "]" => Box::new(Expr::Index(a, i)),   // a[i], g[i][j]
+    Term,
+};
+
+Term: Box<Expr> = {
+    Float => Box::new(Expr::Float(<>)),
+    Num => Box::new(Expr::Number(<>)),
+    Id  => Box::new(Expr::Var(<>)),
+    Bool => Box::new(Expr::Bool(<>)),
+    
+    "abs" "(" <e:Expr> ")" => Box::new(Expr::UnOp(UnOp::Abs, e)),
+    "ceil" "(" <e:Expr> ")" => Box::new(Expr::UnOp(UnOp::Ceil, e)),
+    "floor" "(" <e:Expr> ")" => Box::new(Expr::UnOp(UnOp::Floor, e)),
+    "near_add" "(" <a:Expr> "," <b:Expr> ")" => Box::new(Expr::NearAdd(a, b)),
+    "near_mul" "(" <a:Expr> "," <b:Expr> ")" => Box::new(Expr::NearMul(a, b)),
+    "near_dot" "(" <a:Expr> "," <b:Expr> ")" => Box::new(Expr::NearDot(a, b)),
+    "near_chase" "(" <a:Expr> "," <b:Expr> ")" => Box::new(Expr::NearChase(a, b)),
+    "(" <Expr> ")",
+    "Input" "(" ")" => Box::new(Expr::Input),
+    "{" <items:Comma<Expr>> "}" => Box::new(Expr::ArrayLit(items.into_iter().map(|e| *e).collect())),
+};
+
+// From https://lalrpop.github.io/lalrpop/tutorial/006_macros.html
+Comma<T>: Vec<T> = { // (1)
+    <mut v:(<T> ",")*> <e:T?> => match e { // (2)
+        None => v,
+        Some(e) => {
+            v.push(e);
+            v
+        }
+    }
+};
+
+Bool: bool = {
+    "true" => true,
+    "false" => false,
+};
+Float: f64 = <s:r"[0-9]+\.[0-9]+"> => f64::from_str(s).unwrap();
+Num: i64 = <s:r"[0-9]+"> => i64::from_str(s).unwrap();
+Id: String = <s:r"[a-zA-Z_][a-zA-Z0-9_]*"> => s.to_string();
+BaseType: Type = {
+    "int" => Type::Int,
+    "float" => Type::Float,
+    "bool" => Type::Bool,
+    "char" => Type::Char,
+};
+
+ArraySuffix: ArrayKind = {
+    "[" "]" => ArrayKind::Unsized,
+    "[" <n:Num> "]" => ArrayKind::Sized(n as usize),
+};
+
+pub Program: Vec<Stmt> = Stmt*;
+
+Block: Vec<Stmt> = "{" <Stmt*> "}";
+
+Stmt: Stmt = {
+    <id:Id> "=" <e:Expr> ";" => Stmt::Assign(id, *e),
+    <a:Arr> "[" <i:Expr> "]" "=" <e:Expr> ";" => Stmt::IndexAssign(*a, *i, *e),
+    "*" <p:Unary> "=" <e:Expr> ";" => Stmt::DerefAssign(*p, *e), 
+    <base:BaseType> <ptr:"*"*> <id:Id> <arr:ArraySuffix?> <init:("=" <Expr>)?>";" =>? { // * means Vec of "*" with min length 0 and ? means optional
+        let array = arr.unwrap_or(ArrayKind::NotArray);
+        if array == ArrayKind::Unsized && init.is_none() {
+            return Err(ParseError::User {
+                error: format!("array `{}` needs a size or an initializer", id),
+            });
+        }
+        let vt = VarType { base, ptr_depth: ptr.len(), array };
+        Ok(Stmt::Decl(vt, id, init.map(|e| *e)))
+    },
+    "while" "(" <c:Expr> ")" <body:Block> => Stmt::While(*c, body),
+    "if" "(" <c:Expr> ")" <t:Block> <f:("else" <Block>)?>
+        => Stmt::If(*c, t, f.unwrap_or_default()),
+    "print" "(" <e:Expr> ")" ";" => Stmt::Output(*e),
+    
+};
