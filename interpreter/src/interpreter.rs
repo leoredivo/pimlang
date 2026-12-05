@@ -54,15 +54,13 @@ impl Expr {
             Expr::Literal(v) => *v,
             Expr::Var(v) => vars.mem[*vars.env.get(v).unwrap()],
             Expr::Addr(v) => Value::Ptr(*vars.env.get(v).unwrap()),
-            Expr::And(e1, e2) => {
-                Value::Bool(Expr::is_true(&e1.evaluate_expr(vars)) && Expr::is_true(&e2.evaluate_expr(vars)))
-            },
-            Expr::Or(e1, e2) => {
-                Value::Bool(Expr::is_true(&e1.evaluate_expr(vars)) || Expr::is_true(&e2.evaluate_expr(vars)))
-            },
-            Expr::Not(e) => {
-                Value::Bool(!Expr::is_true(&e.evaluate_expr(vars)))
-            },
+            Expr::And(e1, e2) => Value::Bool(
+                Expr::is_true(&e1.evaluate_expr(vars)) && Expr::is_true(&e2.evaluate_expr(vars)),
+            ),
+            Expr::Or(e1, e2) => Value::Bool(
+                Expr::is_true(&e1.evaluate_expr(vars)) || Expr::is_true(&e2.evaluate_expr(vars)),
+            ),
+            Expr::Not(e) => Value::Bool(!Expr::is_true(&e.evaluate_expr(vars))),
             Expr::Deref(e) => match e.evaluate_expr(vars) {
                 Value::Ptr(a) => vars.mem[a],
                 other => panic!("Deref must be pointer {:?}", other),
@@ -360,15 +358,17 @@ pub enum PimLang {
     Output(Variable),
     If(Expr, Box<PimLang>, Box<PimLang>),
     While(Expr, Box<PimLang>),
-    For(Expr /* Bool op */, 
-        Box<PimLang> /* SetVar */, 
-        Box<PimLang> /* inner loop */),
+    For(
+        Expr,         /* Bool op */
+        Box<PimLang>, /* SetVar */
+        Box<PimLang>, /* inner loop */
+    ),
     NearAdd(Variable, Expr, Expr),
     NearMul(Variable, Expr, Expr),
     NearDot(Variable, Expr, Expr, Expr), // dst = dot(a, b, n)
     NearChase(Variable, Expr, Expr),
-    Store(Expr, Expr),      // *p = 4
-    Alloc(Variable, Expr),  // v = new array of n slots
+    Store(Expr, Expr),     // *p = 4
+    Alloc(Variable, Expr), // v = new array of n slots
 }
 
 use std::collections::HashMap;
@@ -428,7 +428,10 @@ impl VariableStore {
             }
             PimLang::Input(v) => {
                 let mut line = String::new();
-                let n = self.input.read_line(&mut line).expect("Input: failed to read");
+                let n = self
+                    .input
+                    .read_line(&mut line)
+                    .expect("Input: failed to read");
                 if n == 0 {
                     panic!("Input: reached end of input")
                 }
@@ -468,22 +471,14 @@ impl VariableStore {
             PimLang::For(e, set2, in_loop) => loop {
                 // break condition
                 let if_expr = e.evaluate_expr(self);
-                let mut if_val = false;
-                if let Value::Float(a) = if_expr {
-                    if_val = a != 0.0;
-                } else if let Value::Int(a) = if_expr {
-                    if_val = a != 0;
-                } else if let Value::Bool(a) = if_expr {
-                    if_val = a;
-                }
+                let if_val = Expr::is_true(&if_expr);
                 if !if_val {
                     break;
                 }
                 // update variable
                 self.interpret(in_loop);
                 self.interpret(set2);
-
-            }
+            },
             PimLang::NearAdd(store_v, v1, v2) => {
                 self.interpret(&PimLang::SetVar(
                     store_v.clone(),
@@ -864,7 +859,10 @@ fn test_near_dot() {
     let int = |n: isize| Expr::Literal(Value::Int(n));
     // a[i] = val   is   Store(a + i, val)
     let set = |arr: &str, i: isize, val: Expr| {
-        PimLang::Store(Expr::Add(Box::new(Expr::Var(v(arr))), Box::new(int(i))), val)
+        PimLang::Store(
+            Expr::Add(Box::new(Expr::Var(v(arr))), Box::new(int(i))),
+            val,
+        )
     };
     let prog = seq(vec![
         PimLang::Alloc(v("a"), int(3)),
@@ -957,7 +955,10 @@ fn test_logic() {
         PimLang::SetVar(
             v("stop"),
             Expr::Or(
-                Box::new(Expr::Not(Box::new(Expr::Less(var("count"), var("max_iter"))))),
+                Box::new(Expr::Not(Box::new(Expr::Less(
+                    var("count"),
+                    var("max_iter"),
+                )))),
                 Box::new(Expr::Not(Box::new(Expr::Greater(var("diff"), var("e"))))),
             ),
         ),
@@ -980,10 +981,19 @@ fn test_logic() {
     assert_eq!(eval(Expr::Not(lit(f))), t);
 
     // ints and floats are true when non-zero, like C, and the result is always a Bool
-    assert_eq!(eval(Expr::And(lit(Value::Int(2)), lit(Value::Float(0.5)))), t);
+    assert_eq!(
+        eval(Expr::And(lit(Value::Int(2)), lit(Value::Float(0.5)))),
+        t
+    );
     assert_eq!(eval(Expr::And(lit(Value::Int(2)), lit(Value::Int(0)))), f);
-    assert_eq!(eval(Expr::Or(lit(Value::Float(0.0)), lit(Value::Int(-1)))), t);
-    assert_eq!(eval(Expr::Or(lit(Value::Float(0.0)), lit(Value::Int(0)))), f);
+    assert_eq!(
+        eval(Expr::Or(lit(Value::Float(0.0)), lit(Value::Int(-1)))),
+        t
+    );
+    assert_eq!(
+        eval(Expr::Or(lit(Value::Float(0.0)), lit(Value::Int(0)))),
+        f
+    );
     assert_eq!(eval(Expr::Not(lit(Value::Int(0)))), t);
     assert_eq!(eval(Expr::Not(lit(Value::Float(3.5)))), f);
 
@@ -993,7 +1003,210 @@ fn test_logic() {
     assert_eq!(eval(Expr::Or(lit(t), var("missing"))), t);
 }
 
+// arr[idx]
+#[cfg(test)]
+fn load(arr: &str, idx: Expr) -> Expr {
+    Expr::Deref(Box::new(Expr::Add(
+        Box::new(Expr::Var(Variable(arr.to_string()))),
+        Box::new(idx),
+    )))
+}
+
+// arr[idx] = val
+#[cfg(test)]
+fn store(arr: &str, idx: Expr, val: Expr) -> PimLang {
+    PimLang::Store(
+        Expr::Add(
+            Box::new(Expr::Var(Variable(arr.to_string()))),
+            Box::new(idx),
+        ),
+        val,
+    )
+}
+
+// graph vertices
+// graph successors
+#[cfg(test)]
+fn build_graph(n_verts: isize, pairs: &[(isize, isize)]) -> PimLang {
+    let mut offsets: Vec<isize> = Vec::new();
+    let mut edges: Vec<isize> = Vec::new();
+
+    // vertex 0's successors start at index 0
+    offsets.push(0);
+
+    for v in 0..n_verts {
+        // add every successor of v to the end of edges
+        for i in 0..pairs.len() {
+            let src = pairs[i].0;
+            let dst = pairs[i].1;
+            if src == v {
+                edges.push(dst);
+            }
+        }
+        // v's successors end here, so the next vertex's start here
+        offsets.push(edges.len() as isize);
+    }
+
+    // write PimLang statements that put the graph in memory
+    let mut prog: Vec<PimLang> = Vec::new();
+
+    // N = n_verts
+    prog.push(PimLang::SetVar(
+        Variable("N".to_string()),
+        Expr::Literal(Value::Int(n_verts)),
+    ));
+
+    // pagerank = alloc(N)
+    // next_pagerank = alloc(N)
+    // (the PageRank program fills in their values)
+    prog.push(PimLang::Alloc(
+        Variable("pagerank".to_string()),
+        Expr::Literal(Value::Int(n_verts)),
+    ));
+    prog.push(PimLang::Alloc(
+        Variable("next_pagerank".to_string()),
+        Expr::Literal(Value::Int(n_verts)),
+    ));
+
+    // offsets = alloc(N + 1)
+    // offsets[i] = ...
+    prog.push(PimLang::Alloc(
+        Variable("offsets".to_string()),
+        Expr::Literal(Value::Int(offsets.len() as isize)),
+    ));
+    for i in 0..offsets.len() {
+        prog.push(store(
+            "offsets",
+            Expr::Literal(Value::Int(i as isize)),
+            Expr::Literal(Value::Int(offsets[i])),
+        ));
+    }
+
+    // edges = alloc(number of edges)
+    // edges[i] = ...
+    prog.push(PimLang::Alloc(
+        Variable("edges".to_string()),
+        Expr::Literal(Value::Int(edges.len() as isize)),
+    ));
+    for i in 0..edges.len() {
+        prog.push(store(
+            "edges",
+            Expr::Literal(Value::Int(i as isize)),
+            Expr::Literal(Value::Int(edges[i])),
+        ));
+    }
+
+    seq(prog)
+}
+
+// 1 parallel_for (v: graph.vertices) {
+// 2 v.pagerank = 1.0 / graph.num_vertices;
+// 3 v.next_pagerank = 0.15 / graph.num_vertices;
+// 4 }
+// 5 count = 0;
+// 6 do {
+// 7 parallel_for (v: graph.vertices) {
+// 8 delta = 0.85 * v.pagerank / v.out_degree;
+// 9 for (w: v.successors) {
+// 10 atomic w.next_pagerank += delta;
+// 11 }
+// 12 }
+// 13 diff = 0.0;
+// 14 parallel_for (v: graph.vertices) {
+// 15 atomic diff += abs(v.next_pagerank - v.pagerank);
+// 16 v.pagerank = v.next_pagerank;
+// 17 v.next_pagerank = 0.15 / graph.num_vertices;
+// 18 }
+// 19 } while (++count < max_iteration && diff > e);
 #[test]
 fn test_pagerank() {
+    // N: num verticies
+    // pagerank: size N
+    // next_pagerank: size N
+    // offsets: size N + 1, start of each vertices edges
+    // edges: size E, stores edges
+    let build = build_graph(4, &[(0, 1), (0, 2), (1, 2), (2, 3)]);
+    let mut interpreter = VariableStore::new();
 
+    // A bunch of helper functions ( we need parser )
+    let var = |s: &str| Variable(s.to_string());
+    let get = |s: &str| Expr::Var(Variable(s.to_string()));
+    let int = |n: isize| Expr::Literal(Value::Int(n));
+    let float = |n: f32| Expr::Literal(Value::Float(n));
+    let add = |a: Expr, b: Expr| Expr::Add(Box::new(a), Box::new(b));
+    let sub = |a: Expr, b: Expr| Expr::Subtract(Box::new(a), Box::new(b));
+    let mul = |a: Expr, b: Expr| Expr::Multiply(Box::new(a), Box::new(b));
+    let div = |a: Expr, b: Expr| Expr::Divide(Box::new(a), Box::new(b));
+    let less = |a: Expr, b: Expr| Expr::Less(Box::new(a), Box::new(b));
+    let greater = |a: Expr, b: Expr| Expr::Greater(Box::new(a), Box::new(b));
+    let and = |a: Expr, b: Expr| Expr::And(Box::new(a), Box::new(b));
+    let abs = |a: Expr| Expr::Abs(Box::new(a));
+
+    // i = start;
+    // for (; i < end; i++) { body }
+    let for_range = |i: &str, start: Expr, end: Expr, body: PimLang| {
+        seq(vec![
+            PimLang::SetVar(var(i), start),
+            PimLang::For(
+                less(get(i), end),
+                Box::new(PimLang::SetVar(var(i), add(get(i), int(1)))),
+                Box::new(body),
+            ),
+        ])
+    };
+
+    let prog = seq(vec![
+        build,
+        for_range(
+            // 1
+            "v",
+            int(0),
+            get("N"),
+            seq(vec![
+                store("pagerank", get("v"), div(float(1.0), get("N"))), // 2
+                store("next_pagerank", get("v"), div(float(0.15), get("N"))), // 3
+            ]),
+        ),
+        PimLang::SetVar(var("count"), int(0)),           // 5
+        PimLang::SetVar(var("max_iteration"), int(100)), // wasn't defined in sudo code
+        PimLang::SetVar(var("e"), float(0.0001)),        // wasn't defined in sudo code
+        PimLang::SetVar(var("while_expr"), Expr::Literal(Value::Bool(true))), // convert do to while
+        PimLang::While(
+            // 7
+            get("while_expr"),
+            Box::new(seq(vec![for_range(
+                "v",
+                int(0),
+                get("N"),
+                seq(vec![
+                    PimLang::SetVar(
+                        // 8
+                        var("delta"),
+                        div(
+                            mul(float(0.85), load("pagerank", get("v"))),
+                            sub(
+                                load("offsets", add(get("v"), int(1))),
+                                load("offsets", get("v")),
+                            ),
+                        ),
+                    ),
+                    for_range(  // 9
+                        "j",
+                        load("offsets", get("v")),
+                        load("offsets", add(get("v"), int(1))),
+                        seq(vec![
+                            PimLang::SetVar(var("w"), load("edges", get("j"))),
+                            store(  // 10
+                                "next_pagerank",
+                                get("w"),
+                                add(load("next_pagerank", get("w")), get("delta")),
+                            ),
+                        ]),
+                    ),
+                ]),
+            )])),
+        ),
+    ]);
+
+    interpreter.interpret(&prog);
 }
