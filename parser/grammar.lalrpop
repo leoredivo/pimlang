@@ -28,12 +28,12 @@ AndExpr: Box<Expr> = {
 };
 
 Compare: Box<Expr> = {
-    <l:Expr> "<"  <r:Sum> => Box::new(Expr::BinOp(l, BinOp::Less, r)),
-    <l:Expr> "<="  <r:Sum> => Box::new(Expr::BinOp(l, BinOp::LessEq, r)),
-    <l:Expr> "==" <r:Sum> => Box::new(Expr::BinOp(l, BinOp::Equal, r)),
-    <l:Expr> "!=" <r:Sum> => Box::new(Expr::BinOp(l, BinOp::NotEq, r)),
-    <l:Expr> ">=" <r:Sum> => Box::new(Expr::BinOp(l, BinOp::GreaterEq, r)),
-    <l:Expr> ">" <r:Sum> => Box::new(Expr::BinOp(l, BinOp::Greater, r)),
+    <l:Compare> "<"  <r:Sum> => Box::new(Expr::BinOp(l, BinOp::Less, r)),
+    <l:Compare> "<="  <r:Sum> => Box::new(Expr::BinOp(l, BinOp::LessEq, r)),
+    <l:Compare> "==" <r:Sum> => Box::new(Expr::BinOp(l, BinOp::Equal, r)),
+    <l:Compare> "!=" <r:Sum> => Box::new(Expr::BinOp(l, BinOp::NotEq, r)),
+    <l:Compare> ">=" <r:Sum> => Box::new(Expr::BinOp(l, BinOp::GreaterEq, r)),
+    <l:Compare> ">" <r:Sum> => Box::new(Expr::BinOp(l, BinOp::Greater, r)),
     Sum,
 };
 
