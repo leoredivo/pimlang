@@ -28,6 +28,9 @@ pub enum Expr {
     Abs(Box<Expr>),
     Addr(Variable),
     Deref(Box<Expr>),
+    And(Box<Expr>, Box<Expr>),
+    Or(Box<Expr>, Box<Expr>),
+    Not(Box<Expr>),
 }
 
 // use std::ops::Add;
@@ -38,11 +41,28 @@ pub enum Expr {
 //     }
 // }
 impl Expr {
+    fn is_true(v: &Value) -> bool {
+        match v {
+            Value::Bool(b) => *b,
+            Value::Float(f) => *f != 0.0,
+            Value::Int(i) => *i != 0,
+            Value::Ptr(p) => *p != 0,
+        }
+    }
     fn evaluate_expr(&self, vars: &VariableStore) -> Value {
         match self {
             Expr::Literal(v) => *v,
             Expr::Var(v) => vars.mem[*vars.env.get(v).unwrap()],
             Expr::Addr(v) => Value::Ptr(*vars.env.get(v).unwrap()),
+            Expr::And(e1, e2) => {
+                Value::Bool(Expr::is_true(&e1.evaluate_expr(vars)) && Expr::is_true(&e2.evaluate_expr(vars)))
+            },
+            Expr::Or(e1, e2) => {
+                Value::Bool(Expr::is_true(&e1.evaluate_expr(vars)) || Expr::is_true(&e2.evaluate_expr(vars)))
+            },
+            Expr::Not(e) => {
+                Value::Bool(!Expr::is_true(&e.evaluate_expr(vars)))
+            },
             Expr::Deref(e) => match e.evaluate_expr(vars) {
                 Value::Ptr(a) => vars.mem[a],
                 other => panic!("Deref must be pointer {:?}", other),
@@ -430,14 +450,7 @@ impl VariableStore {
             }
             PimLang::If(e, p1, p2) => {
                 let if_expr = e.evaluate_expr(self);
-                let mut if_val = false;
-                if let Value::Float(a) = if_expr {
-                    if_val = a != 0.0;
-                } else if let Value::Int(a) = if_expr {
-                    if_val = a != 0;
-                } else if let Value::Bool(a) = if_expr {
-                    if_val = a;
-                }
+                let if_val = Expr::is_true(&if_expr);
                 if if_val {
                     self.interpret(p1);
                 } else {
@@ -446,14 +459,7 @@ impl VariableStore {
             }
             PimLang::While(e, p) => loop {
                 let if_expr = e.evaluate_expr(self);
-                let mut if_val = false;
-                if let Value::Float(a) = if_expr {
-                    if_val = a != 0.0;
-                } else if let Value::Int(a) = if_expr {
-                    if_val = a != 0;
-                } else if let Value::Bool(a) = if_expr {
-                    if_val = a;
-                }
+                let if_val = Expr::is_true(&if_expr);
                 if !if_val {
                     break;
                 }
@@ -921,4 +927,73 @@ fn test_input() {
     assert_eq!(get("s"), Value::Float(7.5));
     // input into x landed in x's existing slot, so p still sees it
     assert_eq!(get("y"), Value::Int(-7));
+}
+
+#[test]
+fn test_logic() {
+    let v = |s: &str| Variable(s.to_string());
+    let lit = |x: Value| Box::new(Expr::Literal(x));
+    let var = |s: &str| Box::new(Expr::Var(v(s)));
+    let (t, f) = (Value::Bool(true), Value::Bool(false));
+
+    // count = 3
+    // max_iter = 10
+    // diff = 0.5
+    // e = 0.01
+    // go = count < max_iter && diff > e
+    // stop = !(count < max_iter) || !(diff > e)
+    let prog = seq(vec![
+        PimLang::SetVar(v("count"), Expr::Literal(Value::Int(3))),
+        PimLang::SetVar(v("max_iter"), Expr::Literal(Value::Int(10))),
+        PimLang::SetVar(v("diff"), Expr::Literal(Value::Float(0.5))),
+        PimLang::SetVar(v("e"), Expr::Literal(Value::Float(0.01))),
+        PimLang::SetVar(
+            v("go"),
+            Expr::And(
+                Box::new(Expr::Less(var("count"), var("max_iter"))),
+                Box::new(Expr::Greater(var("diff"), var("e"))),
+            ),
+        ),
+        PimLang::SetVar(
+            v("stop"),
+            Expr::Or(
+                Box::new(Expr::Not(Box::new(Expr::Less(var("count"), var("max_iter"))))),
+                Box::new(Expr::Not(Box::new(Expr::Greater(var("diff"), var("e"))))),
+            ),
+        ),
+    ]);
+    let mut interpreter = VariableStore::new();
+    interpreter.interpret(&prog);
+    let get = |name: &str| interpreter.mem[interpreter.env[&v(name)]];
+    let eval = |e: Expr| e.evaluate_expr(&interpreter);
+
+    assert_eq!(get("go"), t);
+    assert_eq!(get("stop"), f);
+
+    // full truth tables
+    for (a, b) in [(false, false), (false, true), (true, false), (true, true)] {
+        let (va, vb) = (Value::Bool(a), Value::Bool(b));
+        assert_eq!(eval(Expr::And(lit(va), lit(vb))), Value::Bool(a && b));
+        assert_eq!(eval(Expr::Or(lit(va), lit(vb))), Value::Bool(a || b));
+    }
+    assert_eq!(eval(Expr::Not(lit(t))), f);
+    assert_eq!(eval(Expr::Not(lit(f))), t);
+
+    // ints and floats are true when non-zero, like C, and the result is always a Bool
+    assert_eq!(eval(Expr::And(lit(Value::Int(2)), lit(Value::Float(0.5)))), t);
+    assert_eq!(eval(Expr::And(lit(Value::Int(2)), lit(Value::Int(0)))), f);
+    assert_eq!(eval(Expr::Or(lit(Value::Float(0.0)), lit(Value::Int(-1)))), t);
+    assert_eq!(eval(Expr::Or(lit(Value::Float(0.0)), lit(Value::Int(0)))), f);
+    assert_eq!(eval(Expr::Not(lit(Value::Int(0)))), t);
+    assert_eq!(eval(Expr::Not(lit(Value::Float(3.5)))), f);
+
+    // short-circuit, like C: once the left side decides the answer the right
+    // side is skipped. "missing" was never set, so evaluating it would panic.
+    assert_eq!(eval(Expr::And(lit(f), var("missing"))), f);
+    assert_eq!(eval(Expr::Or(lit(t), var("missing"))), t);
+}
+
+#[test]
+fn test_pagerank() {
+
 }
