@@ -1,3 +1,7 @@
+// TODO:
+// dynamic memory allocation
+// for loops
+
 use lalrpop_util::lalrpop_mod;
 
 pub mod ast;
