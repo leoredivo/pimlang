@@ -3,13 +3,29 @@ name = "pimlang"
 version = "0.1.0"
 edition = "2021"
 build = "build.rs"
+default-run = "pimcompile"
 
 [lib]
 name = "pimlang_parser"
 path = "parser/parser.rs"
+
+[workspace]
+members = [
+    "compiler/main.rs",
+    "compiler/compiler.rs",
+    "parser/parser.rs",
+]
 
 [dependencies]
 lalrpop-util = { version = "0.23.2", features = ["lexer", "unicode"] }
 
 [build-dependencies]
 lalrpop = "0.23.2"
+
+[[bin]]
+name = "pimparse"
+path = "parser/main.rs"
+
+[[bin]]
+name = "pimcompile"
+path = "compiler/main.rs"
