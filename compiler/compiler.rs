@@ -279,7 +279,6 @@ impl PIMLangCompiler {
         }
     }
 
-
     fn assign(&self, lhs: &str, lhs_t: VarType, rhs: &Expr) -> String {
         match rhs {
             // scanf's result must be checked: _FORTIFY_SOURCE + -Werror rejects ignoring it
@@ -406,7 +405,10 @@ impl PIMLangCompiler {
             .map(|(name, _)| name)
             .collect();
         arrays.sort();
-        arrays.iter().map(|name| format!("{pad}pim_free({name});\n")).collect()
+        arrays
+            .iter()
+            .map(|name| format!("{pad}pim_free({name});\n"))
+            .collect()
     }
 
     pub fn stmt(&mut self, s: &Stmt, indent: usize) -> String {
@@ -432,7 +434,9 @@ impl PIMLangCompiler {
                         match init {
                             // zero-init
                             None => format!("{pad}{decl} = 0;"),
-                            Some(Expr::ArrayLit(_)) => panic!("array literal assigned to non-array {name}"),
+                            Some(Expr::ArrayLit(_)) => {
+                                panic!("array literal assigned to non-array {name}")
+                            }
                             Some(e) if is_special(e) => {
                                 format!("{pad}{decl} = 0;\n{pad}{}", self.assign(name, t, e))
                             }
@@ -478,18 +482,28 @@ impl PIMLangCompiler {
             }
             Stmt::IndexAssign(a, i, e) => {
                 let target = Expr::Index(Box::new(a.clone()), Box::new(i.clone()));
-                format!("{pad}{}", self.assign(&self.expr(&target), self.type_of(&target), e))
+                format!(
+                    "{pad}{}",
+                    self.assign(&self.expr(&target), self.type_of(&target), e)
+                )
             }
             Stmt::DerefAssign(p, e) => {
                 let target = Expr::Deref(Box::new(p.clone()));
-                format!("{pad}{}", self.assign(&self.expr(&target), self.type_of(&target), e))
+                format!(
+                    "{pad}{}",
+                    self.assign(&self.expr(&target), self.type_of(&target), e)
+                )
             }
             Stmt::If(c, t, f) => {
                 let tc = self.type_of(c);
                 if tc.ptr_depth != 0 || tc.array != ArrayKind::NotArray {
                     panic!("if condition must be a scalar, got {tc:?} in {c:?}");
                 }
-                let mut out = format!("{pad}if ({}) {{\n{}{pad}}}", self.expr(c), self.block(t, indent + 1));
+                let mut out = format!(
+                    "{pad}if ({}) {{\n{}{pad}}}",
+                    self.expr(c),
+                    self.block(t, indent + 1)
+                );
                 if !f.is_empty() {
                     out += &format!(" else {{\n{}{pad}}}", self.block(f, indent + 1));
                 }
@@ -501,7 +515,11 @@ impl PIMLangCompiler {
                 if tc.ptr_depth != 0 || tc.array != ArrayKind::NotArray {
                     panic!("while condition must be a scalar, got {tc:?} in {c:?}");
                 }
-                format!("{pad}while ({}) {{\n{}{pad}}}", self.expr(c), self.block(body, indent + 1))
+                format!(
+                    "{pad}while ({}) {{\n{}{pad}}}",
+                    self.expr(c),
+                    self.block(body, indent + 1)
+                )
             }
             // print(e);  format chosen by type
             Stmt::Output(e) => {
