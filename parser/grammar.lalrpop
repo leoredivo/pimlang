@@ -68,7 +68,8 @@ Term: Box<Expr> = {
     Num => Box::new(Expr::Number(<>)),
     Id  => Box::new(Expr::Var(<>)),
     Bool => Box::new(Expr::Bool(<>)),
-    
+
+    "malloc" "("<e:Expr> ")" => Box::new(Expr::Malloc(e)),
     "abs" "(" <e:Expr> ")" => Box::new(Expr::UnOp(UnOp::Abs, e)),
     "ceil" "(" <e:Expr> ")" => Box::new(Expr::UnOp(UnOp::Ceil, e)),
     "floor" "(" <e:Expr> ")" => Box::new(Expr::UnOp(UnOp::Floor, e)),

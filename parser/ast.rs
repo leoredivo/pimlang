@@ -62,6 +62,7 @@ pub enum Expr {
     NearDot(Box<Expr>, Box<Expr>, Box<Expr>), // near_dot(a, b, n)
     NearChase(Box<Expr>, Box<Expr>),
     ArrayLit(Vec<Expr>),
+    Malloc(Box<Expr>),
     Input,
 }
 
