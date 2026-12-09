@@ -37,6 +37,7 @@ pub enum Expr {
     NearDot(Box<Expr>, Box<Expr>),
     NearChase(Box<Expr>, Box<Expr>),
     ArrayLit(Vec<Expr>),
+    Malloc(Box<Expr>),
     Input,
 }
 
