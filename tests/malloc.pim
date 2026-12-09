@@ -1,0 +1,8 @@
+int x = 0;
+int *y = malloc(5);
+*y = 5;
+print(*y);
+while (x < 3) {
+    print(x);
+    x = x + 1;
+}

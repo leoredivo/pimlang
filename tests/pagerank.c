@@ -146,6 +146,25 @@ void read_graph(char *path, int **offsets, int **edges, int *num_verts, int *num
     
 }
 
+// Writes the CSR graph as whitespace-separated ints so pagerank.pim can read
+// it with input():
+//   num_verts num_edges
+//   offsets[0] ... offsets[num_verts]   (num_verts + 1 ints)
+//   edges[0]   ... edges[num_edges - 1] (num_edges ints)
+void write_csr(char *path, int *offsets, int *edges, int num_verts, int num_edges) {
+    FILE *file = fopen(path, "w");
+    if (file == NULL) { printf("Error opening %s for writing\n", path); exit(1); }
+
+    fprintf(file, "%d %d\n", num_verts, num_edges);
+    for (int v = 0; v <= num_verts; v++) {
+        fprintf(file, "%d\n", offsets[v]);
+    }
+    for (int e = 0; e < num_edges; e++) {
+        fprintf(file, "%d\n", edges[e]);
+    }
+    fclose(file);
+}
+
 // 1 parallel_for (v: graph.vertices) {
 // 2 v.pagerank = 1.0 / graph.num_vertices;
 // 3 v.next_pagerank = 0.15 / graph.num_vertices;
@@ -204,6 +223,7 @@ int main() {
     int num_verts;
 
     read_graph("email-Eu-core.txt", &offsets, &edges, &num_verts, &num_edges);
+    write_csr("email-Eu-core.csr", offsets, edges, num_verts, num_edges);
 
     float *page_weights = pagerank(offsets, edges, num_verts);
 

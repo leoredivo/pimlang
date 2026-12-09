@@ -200,6 +200,14 @@ impl PIMLangCompiler {
             Expr::NearAdd(..) | Expr::NearMul(..) => {
                 panic!("near_add/near_mul must be assigned directly: x = near_add(a, b); in {e:?}")
             }
+            Expr::Malloc(e) => {
+                let te = self.type_of(e);
+                VarType {
+                    base: te.base,
+                    ptr_depth: te.ptr_depth + 1,
+                    array: te.array,
+                }
+            }
         }
     }
 
@@ -275,6 +283,15 @@ impl PIMLangCompiler {
             // handled directly by stmt (x = Input(); x = near_add(a, b);)
             Expr::Input | Expr::NearAdd(..) | Expr::NearMul(..) => {
                 panic!("must be assigned directly to a variable: {e:?}")
+            }
+            Expr::Malloc(e) => {
+                let te = self.type_of(e);
+
+                format!(
+                    "(pim_alloc(({}) * sizeof({})))",
+                    self.expr(e),
+                    c_type(te.base, te.ptr_depth)
+                )
             }
         }
     }
