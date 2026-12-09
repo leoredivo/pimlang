@@ -1,0 +1,57 @@
+// File format of linked_list.lst:
+//   n_nodes n_floats_per_node head
+//   next[0] ... next[n_nodes-1]       (number of node i's next node, -1 at the tail)
+//   vals of node 0, node 1, ...       (n_nodes * n_floats_per_node floats)
+// Run: ./linklist.out < linked_list.lst
+
+int n_nodes = Input();
+int n_floats = Input();
+int head_idx = Input();
+int zero = 0;
+
+float nf = n_floats;
+int ints_per_ptr = 2;
+
+int *next = malloc(n_nodes);
+int i = 0;
+while (i < n_nodes) {
+    next[i] = Input();
+    i = i + 1;
+}
+
+// allocate nodes in file order (allocation order in linked_list.c), each
+// followed by its values, so the links jump around memory the same way
+float ***nodes = malloc(n_nodes * ints_per_ptr);
+i = 0;
+while (i < n_nodes) {
+    float **node = malloc(2 * ints_per_ptr);
+    float *vals = malloc(nf);
+    int j = 0;
+    while (j < n_floats) {
+        vals[j] = Input();
+        j = j + 1;
+    }
+    node[1] = vals;
+    nodes[i] = node;
+    i = i + 1;
+}
+
+// link: node i's next slot points to node next[i]; 0 (NULL) at the tail
+int tail_idx = 0;
+i = 0;
+while (i < n_nodes) {
+    if (next[i] == -1) {
+        nodes[i][0] = 0;
+        tail_idx = i;
+    } else {
+        nodes[i][0] = near_chase(nodes[next[i]], zero);
+    }
+    i = i + 1;
+}
+
+// traverse the whole list in one near_chase: n_nodes - 1 hops from the head
+float **head = nodes[head_idx];
+float **tail = near_chase(head, n_nodes - 1);
+
+// 1 if the chase ended on the tail node, 0 otherwise
+print(tail == nodes[tail_idx]);

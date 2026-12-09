@@ -13,6 +13,8 @@ int *offsets = malloc(num_verts + 1);
 int *edges = malloc(num_edges);
 float *pageranks = malloc(nv);
 float *next_pageranks = malloc(nv);
+// near_add's operands must be in memory, so delta is passed as a 1-element array
+float *delta_buf = malloc(1.0);
 
 int i = 0;
 while (i <= num_verts) {
@@ -48,11 +50,13 @@ while (again) {
         int out_degree = offsets[v + 1] - start;
         // vertices with no out-edges have nothing to push (avoids dividing by 0)
         if (out_degree > 0) {
-            float delta = 0.85 * pageranks[v] / out_degree;
+            delta_buf[0] = 0.85 * pageranks[v] / out_degree;
             int w = 0;
             while (w < out_degree) {
                 int neighbor = edges[start + w];
-                next_pageranks[neighbor] = next_pageranks[neighbor] + delta;
+                // next_pageranks[neighbor] += delta, as a 1-element near_add
+                float *dst = next_pageranks + neighbor;
+                dst = near_add(dst, delta_buf, 1);
                 w = w + 1;
             }
         }

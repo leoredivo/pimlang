@@ -17,6 +17,7 @@ int main(void) {
     int* edges = (pim_alloc((num_edges) * sizeof(int)));
     float* pageranks = (pim_alloc((nv) * sizeof(float)));
     float* next_pageranks = (pim_alloc((nv) * sizeof(float)));
+    float* delta_buf = (pim_alloc((1.0f) * sizeof(float)));
     int i = 0;
     while ((i <= num_verts)) {
         if (scanf("%d", &(offsets[i])) != 1) exit(1);
@@ -45,11 +46,12 @@ int main(void) {
             int start = (offsets[v]);
             int out_degree = ((offsets[(v + 1)]) - start);
             if ((out_degree > 0)) {
-                float delta = ((0.85f * (pageranks[v])) / out_degree);
+                (delta_buf[0]) = ((0.85f * (pageranks[v])) / out_degree);
                 int w = 0;
                 while ((w < out_degree)) {
                     int neighbor = (edges[(start + w)]);
-                    (next_pageranks[neighbor]) = ((next_pageranks[neighbor]) + delta);
+                    float* dst = (next_pageranks + neighbor);
+                    near_add_f(dst, dst, delta_buf, 1);
                     w = (w + 1);
                 }
             }

@@ -223,7 +223,7 @@ int main() {
     int num_verts;
 
     read_graph("email-Eu-core.txt", &offsets, &edges, &num_verts, &num_edges);
-    write_csr("email-Eu-core.csr", offsets, edges, num_verts, num_edges);
+    // write_csr("email-Eu-core.csr", offsets, edges, num_verts, num_edges);
 
     float *page_weights = pagerank(offsets, edges, num_verts);
 
