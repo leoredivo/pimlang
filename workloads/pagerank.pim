@@ -1,0 +1,79 @@
+// PageRank over a CSR graph read from stdin:
+//   num_verts num_edges
+//   offsets[0] ... offsets[num_verts]
+//   edges[0]   ... edges[num_edges - 1]
+// Run: ./pagerank.out < email-Eu-core.csr
+
+int num_verts = Input();
+int num_edges = Input();
+
+float nv = num_verts;
+
+int *offsets = malloc(num_verts + 1);
+int *edges = malloc(num_edges);
+float *pageranks = malloc(nv);
+float *next_pageranks = malloc(nv);
+
+int i = 0;
+while (i <= num_verts) {
+    offsets[i] = Input();
+    i = i + 1;
+}
+i = 0;
+while (i < num_edges) {
+    edges[i] = Input();
+    i = i + 1;
+}
+
+float e = 0.0001;
+int max_iteration = 100;
+float base_rank = 0.15 / nv;
+
+int v = 0;
+while (v < num_verts) {
+    pageranks[v] = 1.0 / nv;
+    next_pageranks[v] = base_rank;
+    v = v + 1;
+}
+
+// do { ... } while (++count < max_iteration && diff > e);
+int count = 0;
+float diff = 0.0;
+bool again = true;
+while (again) {
+    // push each vertex's rank out to its successors
+    v = 0;
+    while (v < num_verts) {
+        int start = offsets[v];
+        int out_degree = offsets[v + 1] - start;
+        // vertices with no out-edges have nothing to push (avoids dividing by 0)
+        if (out_degree > 0) {
+            float delta = 0.85 * pageranks[v] / out_degree;
+            int w = 0;
+            while (w < out_degree) {
+                int neighbor = edges[start + w];
+                next_pageranks[neighbor] = next_pageranks[neighbor] + delta;
+                w = w + 1;
+            }
+        }
+        v = v + 1;
+    }
+
+    diff = 0.0;
+    v = 0;
+    while (v < num_verts) {
+        diff = diff + abs(next_pageranks[v] - pageranks[v]);
+        pageranks[v] = next_pageranks[v];
+        next_pageranks[v] = base_rank;
+        v = v + 1;
+    }
+
+    count = count + 1;
+    again = count < max_iteration && diff > e;
+}
+
+v = 0;
+while (v < num_verts) {
+    print(pageranks[v]);
+    v = v + 1;
+}
